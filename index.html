@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>diamondart.dev — Bouquet</title>
+  <title>diamondart.dev — Gün Batımı Lale Buketi</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -34,11 +34,27 @@
       INTRO_SECONDS: 4.0,
       LOOP_SECONDS: 11.0,
       BACKGROUND: [5, 5, 5],
+      SEED: 7,
+
+      PAPER_TIMES: [0.00, 0.42],
+      TULIP_TIMES: [0.14, 0.88],
+      SPRAY_TIMES: [0.26, 0.92],
+      RIBBON_TIMES: [0.62, 0.97],
+      BLOOM_TIMES: [0.52, 1.00],
+
+      ENTRY_DISTANCE: 8.5,
+      ENTRY_FLIGHT: 0.52,
+      ENTRY_DIP: 0.09,
+
       TULIPS: [
         [0.05, -1.05], [-1.00, -0.85], [0.98, -0.72], [-1.60, -0.15],
         [1.55, -0.15], [-0.52, -0.20], [0.55, -0.15], [-1.12, 0.62],
         [1.08, 0.66], [0.08, 0.62], [-0.45, 1.25], [0.62, 1.30]
       ],
+      LEAF_COUNT: 20,
+      SPRAY_COUNT: 40,
+      BLOSSOMS_PER_SPRAY: 11,
+
       TURN_ANGLE: 23.0,
       SWAY: 0.05,
       BREATH: 0.22,
@@ -46,14 +62,44 @@
       CAMERA_DISTANCE: 17.0,
       VIEW_WIDTH: 5.7,
       CENTER_HEIGHT: -0.55,
+
+      SUN_SHADOW: 0.30,
+      SUN_DRIFT: 0.9,
+      RAY_LIGHT: 0.30,
+      GROW_GLOW: 0.95,
+
+      PETAL_COUNT: 190,
+      FALLING_PETALS: 30,
+      VORTEX_TURNS: 1.6,
+      VORTEX_ARMS: 3,
+      VORTEX_FLIGHT: 0.52,
+
       CHAR_SIZE: 9,
       LINE_HEIGHT: 0.95,
       BRIGHTNESS: 1.55,
+
+      PAPER_LIGHT: [250, 228, 196],
+      PAPER_DARK: [150, 108, 76],
+      RIBBON_LIGHT: [255, 176, 180],
+      RIBBON_DARK: [176, 78, 92],
+      PETAL_PINK: [246, 112, 146],
+      PETAL_DEEP: [206, 30, 86],
+      PETAL_PALE: [255, 230, 226],
+      STEM_COLOR: [112, 150, 70],
+      LEAF_LIGHT: [116, 160, 66],
+      LEAF_DARK: [22, 56, 26],
+      BLOSSOM_COLORS: [[255, 246, 224], [255, 246, 224], [236, 150, 168], [188, 196, 134]],
+      SUN_COLOR: [255, 232, 198],
+      SHADE_COLOR: [228, 184, 170],
+      RAY_COLOR: [255, 176, 104],
+      GLOW_COLOR: [255, 214, 140],
+
       USERNAME: "diamondart.dev",
       HUD_SIZE: 25,
       HUD_MARGIN: 56,
       HUD_COLOR: "rgb(190,190,190)",
       HUD_DIM: "rgb(130,130,130)",
+
       TOKENS: [
         [" ", " ", " "],
         ["(;)", "tulip()", "tulip{}bloom()"],
@@ -63,17 +109,12 @@
         [":;", "wrap=", "paper[]="],
         ["=-", "bow()", "ribbon[]"],
         ["~", "petal", "petal"]
-      ],
-      PALETTE: {
-        tulip: [246, 112, 146],
-        stem: [112, 150, 70],
-        leaf: [116, 160, 66],
-        blossom: [255, 246, 224],
-        paper: [250, 228, 196],
-        ribbon: [255, 176, 180],
-        petal: [246, 112, 146],
-        glow: [255, 214, 140]
-      }
+      ]
+    };
+
+    const MAT = {
+      EMPTY: 0, TULIP: 1, STEM: 2, LEAF: 3,
+      BLOSSOM: 4, PAPER: 5, RIBBON: 6, PETAL: 7
     };
 
     const canvas = document.getElementById("scene");
@@ -84,19 +125,25 @@
     const cols = Math.ceil(CFG.WIDTH / cellW);
     const rows = Math.ceil(CFG.HEIGHT / cellH);
 
+    function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
     function smoothstep(lo, hi, x) {
-      const t = Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
+      const t = clamp01((x - lo) / (hi - lo));
       return t * t * (3 - 2 * t);
     }
-
+    function mixRGB(a, b, t) {
+      const k = clamp01(t);
+      return [
+        a[0] + (b[0] - a[0]) * k,
+        a[1] + (b[1] - a[1]) * k,
+        a[2] + (b[2] - a[2]) * k
+      ];
+    }
     function domeHeight(x, z) {
       return 1.55 - 0.24 * x * x - 0.62 * z;
     }
-
-    // Deterministik PRNG (SEED = 7)
     function mulberry32(seed) {
       let a = seed >>> 0;
-      return function () {
+      return () => {
         a |= 0; a = (a + 0x6d2b79f5) | 0;
         let t = Math.imul(a ^ (a >>> 15), 1 | a);
         t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
@@ -104,146 +151,45 @@
       };
     }
 
-    const rng = mulberry32(7);
-    const particles = [];
+    const rng = mulberry32(CFG.SEED);
+    const knot = [0, -2.30, 0];
+    const nodes = [];
 
-    // Lale merkezleri + yaprak/serpme noktaları
-    CFG.TULIPS.forEach(([x, z], idx) => {
-      const y = domeHeight(x, z);
-      for (let i = 0; i < 42; i++) {
-        const ang = rng() * Math.PI * 2;
-        const rad = rng() * 0.55;
-        particles.push({
-          mat: 1,
-          base: [x + Math.cos(ang) * rad, y + (rng() - 0.3) * 0.85, z + Math.sin(ang) * rad],
-          delay: idx / (CFG.TULIPS.length - 1),
-          phase: rng() * Math.PI * 2,
-          color: CFG.PALETTE.tulip
+    // 1. Krem kagit orgusu (arrive ile altin isik taramasi)
+    for (let s = 0; s < 26; s++) {
+      const q = s / 25;
+      const count = Math.floor(28 + 56 * q);
+      for (let i = 0; i < count; i++) {
+        const a = -Math.PI + (i / count) * Math.PI * 2;
+        const side = Math.abs(a) / Math.PI;
+        const fold = Math.sin(a * 9) + 0.5 * Math.sin(a * 16 + 2.0);
+        const r = 0.30 + 2.35 * (q ** 0.80) + 0.055 * fold * smoothstep(0, 0.2, q);
+        const y = 5.0 * q - 1.25;
+        const tone = clamp01(0.66 + 0.16 * fold * (1 - 0.6 * q) + 0.10 * q);
+        nodes.push({
+          mat: MAT.PAPER,
+          base: [r * Math.sin(a), y, r * Math.cos(a)],
+          heading: [Math.sin(a) * 0.4, 0.3, Math.cos(a) * 0.4],
+          color: mixRGB(CFG.PAPER_DARK, CFG.PAPER_LIGHT, tone),
+          delay: 0,
+          arrive: 0.15 + 0.85 * q,
+          phase: a * 2 + side,
+          bend: 0.05,
+          glyphIdx: i % 3
         });
       }
-      particles.push({
-        mat: 2,
-        base: [x * 0.4, -1.2, z * 0.4],
-        delay: idx / (CFG.TULIPS.length - 1),
-        phase: rng() * Math.PI * 2,
-        color: CFG.PALETTE.stem
-      });
-    });
-
-    // Kağıt ve kurdele halkası
-    for (let i = 0; i < 240; i++) {
-      const a = (i / 240) * Math.PI * 2;
-      const r = 1.6 + rng() * 1.1;
-      particles.push({
-        mat: 5,
-        base: [Math.sin(a) * r, -0.5 + rng() * 2.2, Math.cos(a) * r * 0.7],
-        delay: rng() * 0.3,
-        phase: a,
-        color: CFG.PALETTE.paper
-      });
-    }
-    for (let i = 0; i < 70; i++) {
-      const a = (i / 70) * Math.PI * 2;
-      particles.push({
-        mat: 6,
-        base: [Math.sin(a) * 0.55, -1.55 + (rng() - 0.5) * 0.25, Math.cos(a) * 0.55],
-        delay: 0.4,
-        phase: a,
-        color: CFG.PALETTE.ribbon
-      });
     }
 
-    // Dökülen yapraklar
-    const petals = Array.from({ length: 60 }, (_, i) => ({
-      mat: 7,
-      x: (rng() - 0.5) * CFG.VIEW_WIDTH * 1.1,
-      y: rng() * 11 - 5.5,
-      z: rng() < 0.25 ? 2.7 : -3.2,
-      speed: 0.08 + rng() * 0.08,
-      phase: i * 0.618,
-      color: CFG.PALETTE.petal
-    }));
-
-    function project(x, y, z, yaw) {
-      const cy = Math.cos(yaw), sy = Math.sin(yaw);
-      const rx = x * cy + z * sy;
-      const rz = -x * sy + z * cy;
-      const tilt = (CFG.CAMERA_TILT * Math.PI) / 180;
-      const ry = y * Math.cos(tilt) - rz * Math.sin(tilt);
-      const fz = y * Math.sin(tilt) + rz * Math.cos(tilt);
-      const depth = CFG.CAMERA_DISTANCE - fz;
-      const focal = (CFG.WIDTH * CFG.CAMERA_DISTANCE) / CFG.VIEW_WIDTH;
-      const scale = focal / depth;
-      return [
-        CFG.WIDTH / 2 + scale * rx,
-        CFG.HEIGHT / 2 - scale * (ry - CFG.CENTER_HEIGHT),
-        depth
-      ];
-    }
-
-    let startMs = performance.now();
-
-    function frame(now) {
-      const elapsed = (now - startMs) / 1000;
-      const introT = Math.min(1, elapsed / CFG.INTRO_SECONDS);
-      const phase = ((elapsed % CFG.LOOP_SECONDS) / CFG.LOOP_SECONDS) * Math.PI * 2;
-      const yaw = ((CFG.TURN_ANGLE * Math.PI) / 180) * Math.sin(phase);
-
-      ctx.fillStyle = `rgb(${CFG.BACKGROUND.join(",")})`;
-      ctx.fillRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
-
-      ctx.font = `bold ${CFG.CHAR_SIZE}px ${getComputedStyle(document.body).fontFamily}`;
-      ctx.textBaseline = "top";
-
-      const gridDepth = new Float32Array(rows * cols).fill(Infinity);
-      const glyphs = [];
-
-      for (const p of particles) {
-        const grow = smoothstep(0, 1, introT * 1.25 - p.delay * 0.25);
-        if (grow <= 0) continue;
-        const swayX = CFG.SWAY * Math.sin(phase * 2 + p.phase);
-        const [sx, sy, depth] = project(p.base[0] + swayX, p.base[1], p.base[2], yaw);
-        const c = Math.floor(sx / cellW);
-        const r = Math.floor(sy / cellH);
-        if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
-        const idx = r * cols + c;
-        if (depth < gridDepth[idx]) {
-          gridDepth[idx] = depth;
-          const set = CFG.TOKENS[p.mat];
-          const glyph = set[Math.floor((rng() * 3))];
-          const shade = (0.65 + 0.35 * Math.sin(p.phase + phase)) * CFG.BRIGHTNESS;
-          const rgbStr = p.color.map(v => Math.min(255, Math.round(v * shade))).join(",");
-          glyphs.push({ c, r, glyph, color: `rgb(${rgbStr})` });
-        }
-      }
-
-      for (const pt of petals) {
-        pt.y -= pt.speed;
-        if (pt.y < -5.5) pt.y = 5.7;
-        const [sx, sy] = project(pt.x + Math.sin(phase + pt.phase) * 0.4, pt.y, pt.z, yaw);
-        const c = Math.floor(sx / cellW);
-        const r = Math.floor(sy / cellH);
-        if (c >= 0 && c < cols && r >= 0 && r < rows) {
-          glyphs.push({ c, r, glyph: "~", color: `rgb(${pt.color.join(",")})` });
-        }
-      }
-
-      for (const g of glyphs) {
-        ctx.fillStyle = g.color;
-        ctx.fillText(g.glyph, g.c * cellW, g.r * cellH);
-      }
-
-      // HUD
-      ctx.font = `bold ${CFG.HUD_SIZE}px ${getComputedStyle(document.body).fontFamily}`;
-      ctx.fillStyle = CFG.HUD_COLOR;
-      ctx.fillText(CFG.USERNAME, CFG.HUD_MARGIN, CFG.HUD_MARGIN);
-      ctx.fillStyle = CFG.HUD_DIM;
-      ctx.fillText(`LOOP ${CFG.LOOP_SECONDS.toFixed(0)}S`, CFG.HUD_MARGIN, CFG.HUD_MARGIN + 34);
-
-      requestAnimationFrame(frame);
-    }
-
-    requestAnimationFrame(frame);
-  </script>
-</body>
+    // 2. Pembe kurdele
+    for (let i = 0; i < 110; i++) {
+      const a = (i / 110) * Math.PI * 2;
+      const loopWave = Math.sin(a * 2) * 0.75;
+      const x = Math.sin(a) * (0.55 + 0.9 * Math.abs(Math.cos(a)));
+      const y = -1.62 + loopWave * 0.55;
+      const z = 0.45 + Math.cos(a) * 0.35;
+      nodes.push({
+        mat: MAT.RIBBON,
+        base: [x, y, z],
+        heading: [Math.sin(a), -0.5, 0.8],
+        color: mixRGB(CFG.RIBBON_DARK, CFG.RIBBON_LIGHT, 0
 </html>
