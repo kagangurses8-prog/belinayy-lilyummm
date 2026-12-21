@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="tr">
 <head>
@@ -31,35 +32,35 @@
       HEIGHT: 1920,
       INTRO_SECONDS: 4.0,
       LOOP_SECONDS: 11.0,
-      TURN_ANGLE: 20.0,
-      CAMERA_TILT: 18.0,
+      TURN_ANGLE: 18.0,
+      CAMERA_TILT: 15.0,
       CAMERA_DISTANCE: 16.5,
-      VIEW_WIDTH: 6.2,
-      CENTER_HEIGHT: -0.35,
-      CHAR_SIZE: 13,
-      LINE_HEIGHT: 0.95,
+      VIEW_WIDTH: 6.4,
+      CENTER_HEIGHT: -0.25,
+      CHAR_SIZE: 12,
+      LINE_HEIGHT: 0.92,
       USERNAME: "diamondart.dev",
       HUD_SIZE: 24,
       HUD_MARGIN: 48,
       TULIPS: [
-        [0.0, -0.9], [-1.05, -0.75], [1.05, -0.65], [-1.55, -0.05],
-        [1.55, -0.05], [-0.55, -0.15], [0.55, -0.15], [-1.05, 0.55],
-        [1.05, 0.55], [0.0, 0.55], [-0.48, 1.15], [0.55, 1.15]
+        [-1.35, 0.35], [-0.45, 0.55], [0.48, 0.52], [1.38, 0.30],
+        [-1.05, 0.95], [0.0, 1.12], [1.05, 0.92],
+        [-0.68, 1.55], [0.68, 1.52], [0.0, 1.85]
       ],
       TOKENS: {
-        paper: [":;", "wrap=", "paper[]="],
-        ribbon: ["=-", "bow()", "ribbon[]"],
-        stem: ["|;", "stem|", "stem()"],
-        tulip: ["(;)", "tulip()", "bloom()"],
-        petal: ["~", "petal", "*"]
+        paper: [":", ";", "="],
+        ribbon: ["=", "-", "*"],
+        stem: ["|", ":", ";"],
+        tulip: ["@", "o", "*"],
+        petal: ["~", ".", "+"]
       }
     };
 
     const canvas = document.getElementById("scene");
     const ctx = canvas.getContext("2d");
 
-    const cellH = Math.max(10, Math.round(CFG.CHAR_SIZE * CFG.LINE_HEIGHT));
-    const cellW = Math.max(8, Math.round(CFG.CHAR_SIZE * 0.65));
+    const cellH = Math.max(9, Math.round(CFG.CHAR_SIZE * CFG.LINE_HEIGHT));
+    const cellW = Math.max(7, Math.round(CFG.CHAR_SIZE * 0.62));
     const cols = Math.ceil(CFG.WIDTH / cellW);
     const rows = Math.ceil(CFG.HEIGHT / cellH);
 
@@ -76,112 +77,115 @@
 
     const points = [];
 
-    // Krem kağıt külahı
-    for (let v = 0; v <= 42; v++) {
-      const h = v / 42;
-      const y = -2.2 + h * 4.5;
-      const radius = 0.45 + h * 2.35;
-      const steps = Math.floor(28 + h * 64);
+    // 1. Önü açık krem kağıt külahı (arka + yan kanatlar, z < 0.35)
+    for (let v = 0; v <= 34; v++) {
+      const h = v / 34;
+      const y = -2.35 + h * 3.85;
+      const radius = 0.42 + (h ** 0.85) * 2.15;
+      const steps = Math.floor(24 + h * 48);
       for (let i = 0; i < steps; i++) {
-        const a = -Math.PI * 0.88 + (i / steps) * Math.PI * 1.76;
-        const fold = Math.sin(a * 7 + h * 2.2) * 0.14 * h;
-        const r = radius + fold;
-        const tone = clamp01(0.55 + 0.35 * Math.cos(a * 2) + 0.15 * h);
+        const u = i / Math.max(1, steps - 1);
+        // Kanatları yanlara aç: sol (-2.55..-0.55) ve sağ (0.55..2.55) + arka kavis
+        const side = u < 0.5 ? -1 : 1;
+        const k = u < 0.5 ? u * 2 : (u - 0.5) * 2;
+        const fold = Math.sin(k * Math.PI * 5 + h * 3.0) * 0.08 * h;
+        const x = side * (0.35 + k * radius) + fold;
+        const z = -0.35 - (1 - k) * (0.75 + h * 0.65) - h * 0.25;
+        const edgeBoost = k > 0.82 ? 0.22 : 0;
+        const tone = clamp01(0.45 + 0.35 * h + edgeBoost);
         points.push({
           kind: "paper",
-          x: Math.sin(a) * r,
-          y,
-          z: Math.cos(a) * r * 0.62 - 0.25,
-          order: h * 0.42,
-          color: mix([155, 112, 78], [252, 232, 200], tone),
+          x, y, z,
+          order: h * 0.38,
+          color: mix([132, 92, 64], [244, 218, 182], tone),
           glyph: CFG.TOKENS.paper[(i + v) % 3],
-          sway: 0.02 * h,
-          dotR: 13 + h * 10
+          sway: 0.015 * h
         });
       }
     }
 
-    // Pembe kurdele + fiyonk
-    for (let i = 0; i < 110; i++) {
-      const a = (i / 110) * Math.PI * 2;
+    // 2. Pembe kurdele + ön fiyonk
+    for (let i = 0; i < 90; i++) {
+      const a = (i / 90) * Math.PI * 2;
       points.push({
         kind: "ribbon",
-        x: Math.sin(a) * 1.15,
-        y: -1.35 + Math.sin(a * 3) * 0.08,
-        z: Math.cos(a) * 0.72 + 0.15,
-        order: 0.58 + (i / 110) * 0.18,
-        color: mix([176, 78, 92], [255, 178, 184], 0.5 + 0.5 * Math.cos(a)),
+        x: Math.sin(a) * 0.92,
+        y: -1.48 + Math.sin(a * 2) * 0.06,
+        z: 0.55 + Math.cos(a) * 0.35,
+        order: 0.55 + (i / 90) * 0.15,
+        color: mix([172, 66, 92], [255, 168, 184], 0.5 + 0.5 * Math.cos(a)),
         glyph: CFG.TOKENS.ribbon[i % 3],
-        sway: 0.01,
-        dotR: 12
+        sway: 0.01
       });
     }
     for (const dir of [-1, 1]) {
-      for (let i = 0; i < 28; i++) {
-        const t = i / 27;
+      for (let i = 0; i < 24; i++) {
+        const t = i / 23;
+        const ang = t * Math.PI * 2;
         points.push({
           kind: "ribbon",
-          x: dir * (0.18 + Math.sin(t * Math.PI) * 0.95),
-          y: -1.35 + Math.sin(t * Math.PI * 2) * 0.32,
-          z: 0.86 + t * 0.15,
-          order: 0.68 + t * 0.12,
-          color: [255, 176, 180],
+          x: dir * (0.12 + Math.sin(t * Math.PI) * 0.72),
+          y: -1.48 + Math.sin(ang) * 0.24,
+          z: 0.95 + Math.cos(ang) * 0.08,
+          order: 0.65 + t * 0.12,
+          color: [255, 174, 188],
           glyph: CFG.TOKENS.ribbon[i % 3],
-          sway: 0.02,
-          dotR: 11
+          sway: 0.015
         });
       }
     }
 
-    // Saplar ve lale başları
-    CFG.TULIPS.forEach(([tx, tz], idx) => {
-      const topY = 1.45 - 0.22 * tx * tx - 0.45 * tz;
+    // 3. Saplar ve ön/üst lale başları
+    CFG.TULIPS.forEach(([tx, topY], idx) => {
       const delay = idx / (CFG.TULIPS.length - 1);
+      const tz = 0.45 - Math.abs(tx) * 0.25;
 
-      for (let s = 0; s < 20; s++) {
-        const f = s / 19;
+      for (let s = 0; s < 18; s++) {
+        const f = s / 17;
         points.push({
           kind: "stem",
-          x: tx * (0.25 + 0.75 * f),
-          y: -2.1 + (topY + 2.1) * f,
-          z: tz * (0.25 + 0.75 * f),
-          order: 0.16 + delay * 0.35 + f * 0.2,
-          color: mix([54, 92, 42], [126, 168, 78], f),
+          x: tx * (0.18 + 0.82 * f),
+          y: -2.15 + (topY + 2.15) * f,
+          z: tz * f,
+          order: 0.16 + delay * 0.3 + f * 0.16,
+          color: mix([46, 86, 40], [126, 172, 78], f),
           glyph: CFG.TOKENS.stem[s % 3],
-          sway: 0.04 * f,
-          entryY: 6.5 * (1 - f),
-          dotR: 9
+          sway: 0.035 * f,
+          entryY: 5.5 * (1 - f)
         });
       }
 
       for (let p = 0; p < 6; p++) {
-        const ang = (p / 6) * Math.PI * 2 + idx * 0.4;
+        const ang = (p / 6) * Math.PI * 2 + idx * 0.35;
         for (let r = 0; r < 6; r++) {
           const h = r / 5;
-          const rad = 0.14 + Math.sin(h * Math.PI) * 0.34;
+          const rad = 0.12 + Math.sin(h * Math.PI) * 0.34;
+          const isRim = r === 5 || p % 2 === 0;
           points.push({
             kind: "tulip",
             x: tx + Math.cos(ang) * rad,
-            y: topY + h * 0.82,
-            z: tz + Math.sin(ang) * rad,
-            order: 0.28 + delay * 0.42,
-            color: mix([206, 30, 86], [255, 224, 222], h * 0.75),
+            y: topY + h * 0.78,
+            z: tz + 0.25 + Math.sin(ang) * rad,
+            order: 0.26 + delay * 0.38,
+            color: isRim
+              ? mix([225, 45, 98], [255, 226, 224], h * 0.7)
+              : mix([175, 24, 76], [246, 112, 146], h * 0.6),
             glyph: CFG.TOKENS.tulip[(p + r) % 3],
-            sway: 0.07,
-            bloomDir: [Math.cos(ang) * 0.26 * h, 0.08 * h, Math.sin(ang) * 0.26 * h],
-            entryY: 7.5,
-            dotR: 16
+            sway: 0.06,
+            bloomDir: [Math.cos(ang) * 0.22 * h, 0.07 * h, Math.sin(ang) * 0.22 * h],
+            entryY: 6.8
           });
         }
       }
     });
 
-    const petals = Array.from({ length: 110 }, (_, i) => ({
+    // 4. Sarmal / dökülen yapraklar
+    const petals = Array.from({ length: 85 }, (_, i) => ({
       arm: i % 3,
-      phase: (i / 110) * Math.PI * 2,
-      radius: 1.5 + (i % 7) * 0.38,
-      speed: 0.25 + (i % 5) * 0.07,
-      color: i % 2 === 0 ? [246, 112, 146] : [255, 222, 214]
+      phase: (i / 85) * Math.PI * 2,
+      radius: 1.65 + (i % 6) * 0.34,
+      speed: 0.22 + (i % 4) * 0.06,
+      color: i % 2 === 0 ? [246, 112, 146] : [255, 224, 214]
     }));
 
     function project(x, y, z, yaw) {
@@ -208,30 +212,28 @@
       const phase = ((sec % CFG.LOOP_SECONDS) / CFG.LOOP_SECONDS) * Math.PI * 2;
       const yaw = ((CFG.TURN_ANGLE * Math.PI) / 180) * Math.sin(phase);
 
-      ctx.clearRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
       ctx.fillStyle = "#050505";
       ctx.fillRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
 
-      // Gün batımı arka ışığı
+      // Yumuşak gün batımı arka ışığı
       const grad = ctx.createRadialGradient(
-        CFG.WIDTH * 0.5 + Math.sin(phase) * 140,
-        CFG.HEIGHT * 0.34,
-        30,
+        CFG.WIDTH * 0.5 + Math.sin(phase) * 120,
+        CFG.HEIGHT * 0.36,
+        20,
         CFG.WIDTH * 0.5,
         CFG.HEIGHT * 0.48,
-        CFG.HEIGHT * 0.55
+        CFG.HEIGHT * 0.52
       );
-      grad.addColorStop(0, "rgba(255, 192, 122, 0.22)");
+      grad.addColorStop(0, "rgba(255, 186, 118, 0.14)");
       grad.addColorStop(1, "rgba(5, 5, 5, 0)");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
 
-      const zBuf = new Float32Array(rows * cols).fill(Infinity);
-      const projected = [];
       const bloom = smoothstep(0.45, 1.0, introT) * (0.85 + 0.15 * Math.sin(phase));
+      const cellPick = new Map();
 
       for (const p of points) {
-        const localT = smoothstep(p.order - 0.18, p.order + 0.22, introT);
+        const localT = smoothstep(p.order - 0.16, p.order + 0.22, introT);
         if (localT <= 0) continue;
 
         let x = p.x + Math.sin(phase * 2 + p.y) * p.sway;
@@ -246,44 +248,21 @@
         }
 
         const [sx, sy, depth] = project(x, y, z, yaw);
-        const sunMix = smoothstep(-0.5, 0.8, Math.sin(x * 0.7 + y * 0.5 + Math.sin(phase)));
-        const glow = p.kind === "paper" ? Math.exp(-Math.abs(introT * 0.42 - p.order) * 18) * 95 : 0;
-        const rgb = [
-          Math.min(255, p.color[0] * (0.85 + 0.35 * sunMix) + glow),
-          Math.min(255, p.color[1] * (0.85 + 0.30 * sunMix) + glow * 0.85),
-          Math.min(255, p.color[2] * (0.82 + 0.20 * sunMix) + glow * 0.55)
-        ];
-
-        projected.push({ p, sx, sy, depth, rgb });
-
         const c = Math.floor(sx / cellW);
         const r = Math.floor(sy / cellH);
-        if (c >= 0 && c < cols && r >= 0 && r < rows) {
-          const idx = r * cols + c;
-          if (depth < zBuf[idx]) zBuf[idx] = depth;
-        }
-      }
-
-      // 1. Katman: Yumuşak hacim / silüet (uzaktan yakına)
-      projected.sort((a, b) => b.depth - a.depth);
-      for (const item of projected) {
-        const { p, sx, sy, rgb } = item;
-        ctx.fillStyle = `rgba(${rgb[0] | 0},${rgb[1] | 0},${rgb[2] | 0},0.20)`;
-        ctx.beginPath();
-        ctx.arc(sx, sy, p.dotR, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // 2. Katman: ASCII / kod karakterleri
-      const cellPick = new Map();
-      for (const item of projected) {
-        const c = Math.floor(item.sx / cellW);
-        const r = Math.floor(item.sy / cellH);
         if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+
         const key = r * cols + c;
         const prev = cellPick.get(key);
-        if (!prev || item.depth < prev.depth) {
-          cellPick.set(key, { c, r, depth: item.depth, glyph: item.p.glyph, rgb: item.rgb });
+        if (!prev || depth < prev.depth) {
+          const sunMix = smoothstep(-0.6, 0.8, Math.sin(x * 0.65 + y * 0.45 + Math.sin(phase)));
+          const glow = p.kind === "paper" ? Math.exp(-Math.abs(introT * 0.38 - p.order) * 20) * 65 : 0;
+          const rgb = [
+            Math.min(255, p.color[0] * (0.78 + 0.32 * sunMix) + glow),
+            Math.min(255, p.color[1] * (0.78 + 0.28 * sunMix) + glow * 0.85),
+            Math.min(255, p.color[2] * (0.76 + 0.18 * sunMix) + glow * 0.55)
+          ];
+          cellPick.set(key, { c, r, depth, glyph: p.glyph, rgb });
         }
       }
 
@@ -294,14 +273,14 @@
         ctx.fillText(g.glyph, g.c * cellW, g.r * cellH);
       }
 
-      // Sarmal / dökülen taç yaprakları
+      // Sarmal / dökülen yapraklar
       for (const pt of petals) {
-        const spin = phase + pt.phase + (1 - introT) * 4.5;
+        const spin = phase + pt.phase + (1 - introT) * 4.2;
         const armAng = (pt.arm * Math.PI * 2) / 3 + spin * 0.45;
-        const vortexR = pt.radius * (1.25 - 0.35 * introT);
-        const x = Math.cos(armAng) * vortexR + Math.sin(spin) * 0.35;
-        const y = ((4.6 - ((sec * pt.speed + pt.phase) % 9.2)) * introT) + (1 - introT) * (-3.5 + (pt.phase / 6.28) * 7.5);
-        const z = Math.sin(armAng) * vortexR * 0.65;
+        const vortexR = pt.radius * (1.22 - 0.32 * introT);
+        const x = Math.cos(armAng) * vortexR + Math.sin(spin) * 0.3;
+        const y = ((4.5 - ((sec * pt.speed + pt.phase) % 9.0)) * introT) + (1 - introT) * (-3.2 + (pt.phase / 6.28) * 7.2);
+        const z = Math.sin(armAng) * vortexR * 0.55;
 
         const [sx, sy] = project(x, y, z, yaw);
         ctx.fillStyle = `rgb(${pt.color[0]},${pt.color[1]},${pt.color[2]})`;
