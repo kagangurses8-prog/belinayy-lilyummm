@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="tr">
 <head>
@@ -15,6 +14,7 @@
       place-items: center;
       overflow: hidden;
       font-family: Consolas, "JetBrains Mono", "Courier New", monospace;
+      color: #e6e6e6;
     }
     canvas {
       width: min(100vw, calc(100vh * 9 / 16));
@@ -22,11 +22,103 @@
       background: #050505;
       display: block;
     }
+    .panel {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 10;
+      background: rgba(14, 14, 16, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 10px;
+      padding: 10px 12px;
+      width: 248px;
+      font-size: 12px;
+      backdrop-filter: blur(6px);
+    }
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .panel button {
+      background: #232329;
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .panel.collapsed .controls { display: none; }
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 44px;
+      gap: 6px;
+      align-items: center;
+      margin: 6px 0;
+    }
+    .row label { grid-column: 1 / -1; color: #cfcfcf; font-size: 11px; }
+    .row input[type="range"] { width: 100%; }
+    .actions { display: flex; gap: 6px; margin-top: 8px; }
   </style>
 </head>
 <body>
+  <div class="panel collapsed" id="panel">
+    <div class="panel-head">
+      <strong>Ayarlar</strong>
+      <button id="toggleBtn" type="button">Aç</button>
+    </div>
+    <div class="controls">
+      <div class="row">
+        <label>Kâğıt Genişliği</label>
+        <input id="paperW" type="range" min="1.2" max="3.2" step="0.05" value="2.15" />
+        <span id="paperWVal">2.15</span>
+      </div>
+      <div class="row">
+        <label>Kâğıt Ön Açıklığı (0=kapalı, 1=açık)</label>
+        <input id="paperGap" type="range" min="0" max="1" step="0.05" value="0.55" />
+        <span id="paperGapVal">0.55</span>
+      </div>
+      <div class="row">
+        <label>Lale Yüksekliği</label>
+        <input id="tulipY" type="range" min="0.4" max="2.4" step="0.05" value="1.35" />
+        <span id="tulipYVal">1.35</span>
+      </div>
+      <div class="row">
+        <label>Taç Açılımı</label>
+        <input id="bloomAmt" type="range" min="0" max="1.8" step="0.05" value="0.85" />
+        <span id="bloomAmtVal">0.85</span>
+      </div>
+      <div class="row">
+        <label>Karakter Boyutu</label>
+        <input id="charSize" type="range" min="8" max="16" step="1" value="11" />
+        <span id="charSizeVal">11</span>
+      </div>
+      <div class="row">
+        <label>Gün Batımı Işığı</label>
+        <input id="sunAmt" type="range" min="0" max="1.5" step="0.05" value="0.75" />
+        <span id="sunAmtVal">0.75</span>
+      </div>
+      <div class="actions">
+        <button id="resetBtn" type="button">Sıfırla</button>
+        <button id="copyBtn" type="button">CFG Kopyala</button>
+      </div>
+    </div>
+  </div>
+
   <canvas id="scene" width="1080" height="1920"></canvas>
   <script>
+    const DEFAULTS = {
+      paperW: 2.15,
+      paperGap: 0.55,
+      tulipY: 1.35,
+      bloomAmt: 0.85,
+      charSize: 11,
+      sunAmt: 0.75
+    };
+    const state = { ...DEFAULTS };
+
     const CFG = {
       WIDTH: 1080,
       HEIGHT: 1920,
@@ -37,7 +129,6 @@
       CAMERA_DISTANCE: 16.5,
       VIEW_WIDTH: 6.4,
       CENTER_HEIGHT: -0.20,
-      CHAR_SIZE: 11,
       LINE_HEIGHT: 0.90,
       USERNAME: "diamondart.dev",
       HUD_SIZE: 24,
@@ -57,13 +148,25 @@
       }
     };
 
-    const canvas = document.getElementById("scene");
-    const ctx = canvas.getContext("2d");
+    const panel = document.getElementById("panel");
+    const toggleBtn = document.getElementById("toggleBtn");
+    toggleBtn.addEventListener("click", () => {
+      const collapsed = panel.classList.toggle("collapsed");
+      toggleBtn.textContent = collapsed ? "Aç" : "Kapat";
+    });
 
-    const cellH = Math.max(8, Math.round(CFG.CHAR_SIZE * CFG.LINE_HEIGHT));
-    const cellW = Math.max(6, Math.round(CFG.CHAR_SIZE * 0.58));
-    const cols = Math.ceil(CFG.WIDTH / cellW);
-    const rows = Math.ceil(CFG.HEIGHT / cellH);
+    const sliders = ["paperW", "paperGap", "tulipY", "bloomAmt", "charSize", "sunAmt"];
+    function syncUI() {
+      for (const k of sliders) {
+        const el = document.getElementById(k);
+        const val = document.getElementById(k + "Val");
+        el.value = state[k];
+        val.textContent = Number(state[k]).toFixed(k === "charSize" ? 0 : 2);
+      }
+    }
+    syncUI();
+
+    let points = [];
 
     const clamp01 = (x) => Math.max(0, Math.min(1, x));
     const smoothstep = (a, b, x) => {
@@ -76,132 +179,158 @@
       a[2] + (b[2] - a[2]) * t
     ];
 
-    const points = [];
+    function buildGeometry() {
+      points = [];
+      const arcSpan = Math.PI * (1.92 - state.paperGap * 0.72);
+      const yLift = state.tulipY - 1.35;
 
-    // 1. Arka + yan krem kagit kulahi (ortadaki yarigi kapatmak icin arka kavis eklendi)
-    for (let v = 0; v <= 36; v++) {
-      const h = v / 36;
-      const y = -2.35 + h * 3.55;
-      const span = 0.48 + (h ** 0.85) * 2.15;
-      const steps = Math.floor(34 + h * 64);
-      for (let i = 0; i < steps; i++) {
-        const u = i / Math.max(1, steps - 1);
-        const angle = -Math.PI * 0.92 + u * Math.PI * 1.84;
-        const fold = Math.sin(angle * 8 + h * 2.6) * 0.10 * h;
-        const x = Math.sin(angle) * (span + fold);
-        const z = -0.75 - Math.cos(angle) * (0.65 + h * 0.55);
-        const rim = Math.abs(u - 0.5) > 0.36 ? 0.22 : 0;
-        const tone = clamp01(0.42 + 0.36 * h + rim);
-        points.push({
-          kind: "paper",
-          x, y, z,
-          order: h * 0.38,
-          color: mix([124, 86, 58], [248, 224, 188], tone),
-          glyph: CFG.TOKENS.paper[(i + v) % 3],
-          sway: 0.015 * h
-        });
-      }
-    }
-
-    // 2. Yesil sap demeti ve yapraklar
-    CFG.TULIPS.forEach(([tx, topY, tz], idx) => {
-      const delay = idx / (CFG.TULIPS.length - 1);
-      for (let s = 0; s < 22; s++) {
-        const f = s / 21;
-        const curve = Math.sin(f * Math.PI) * 0.12 * (idx % 2 === 0 ? 1 : -1);
-        points.push({
-          kind: "stem",
-          x: tx * (0.14 + 0.86 * f) + curve,
-          y: -2.15 + (topY + 2.15) * f,
-          z: tz * (0.18 + 0.82 * f) - 0.15,
-          order: 0.18 + delay * 0.25 + f * 0.16,
-          color: mix([44, 84, 38], [128, 174, 78], f),
-          glyph: CFG.TOKENS.stem[s % 3],
-          sway: 0.03 * f,
-          entryY: 4.8 * (1 - f)
-        });
-      }
-    });
-
-    for (let l = 0; l < 14; l++) {
-      const side = l % 2 === 0 ? -1 : 1;
-      const baseX = side * (0.55 + (l % 4) * 0.34);
-      const baseY = -0.55 + (l % 5) * 0.22;
-      for (let k = 0; k < 10; k++) {
-        const t = k / 9;
-        const w = Math.sin(t * Math.PI) * 0.36;
-        points.push({
-          kind: "leaf",
-          x: baseX + side * t * 0.85 + (k % 2 === 0 ? -w * 0.35 : w * 0.35),
-          y: baseY + t * 0.95,
-          z: 0.35 + t * 0.15,
-          order: 0.24 + (l / 14) * 0.35,
-          color: mix([36, 74, 34], [120, 166, 74], t),
-          glyph: CFG.TOKENS.leaf[k % 3],
-          sway: 0.04 * t
-        });
-      }
-    }
-
-    // 3. 12 ayri lale basi (kupa + ust tac yapraklari)
-    CFG.TULIPS.forEach(([tx, topY, tz], idx) => {
-      const delay = idx / (CFG.TULIPS.length - 1);
-      for (let p = 0; p < 7; p++) {
-        const ang = (p / 7) * Math.PI * 2 + idx * 0.45;
-        for (let r = 0; r < 7; r++) {
-          const h = r / 6;
-          const cup = 0.10 + Math.sin(h * Math.PI * 0.85) * 0.38;
-          const isTop = r >= 5;
+      // 1. Krem kagit kulahi
+      for (let v = 0; v <= 36; v++) {
+        const h = v / 36;
+        const y = -2.35 + h * 3.55;
+        const span = 0.48 + (h ** 0.85) * state.paperW;
+        const steps = Math.floor(34 + h * 64);
+        for (let i = 0; i < steps; i++) {
+          const u = i / Math.max(1, steps - 1);
+          const angle = -arcSpan * 0.5 + u * arcSpan;
+          const fold = Math.sin(angle * 8 + h * 2.6) * 0.10 * h;
+          const x = Math.sin(angle) * (span + fold);
+          const z = -0.75 - Math.cos(angle) * (0.65 + h * 0.55);
+          const rim = Math.abs(u - 0.5) > 0.36 ? 0.22 : 0;
+          const tone = clamp01(0.42 + 0.36 * h + rim);
           points.push({
-            kind: "tulip",
-            x: tx + Math.cos(ang) * cup,
-            y: topY + h * 0.76,
-            z: tz + Math.sin(ang) * cup,
-            order: 0.28 + delay * 0.42,
-            color: isTop
-              ? mix([238, 66, 114], [255, 232, 228], (h - 0.65) * 2.5)
-              : mix([182, 24, 78], [248, 116, 150], h * 0.8),
-            glyph: CFG.TOKENS.tulip[(p + r) % 3],
-            sway: 0.055,
-            bloomDir: [Math.cos(ang) * 0.24 * h, 0.08 * h, Math.sin(ang) * 0.24 * h],
-            entryY: 6.2
+            kind: "paper", x, y, z,
+            order: h * 0.38,
+            color: mix([124, 86, 58], [248, 224, 188], tone),
+            glyph: CFG.TOKENS.paper[(i + v) % 3],
+            sway: 0.015 * h
           });
         }
       }
-    });
 
-    // 4. Pembe kurdele + fiyonk
-    for (let i = 0; i < 110; i++) {
-      const a = (i / 110) * Math.PI * 2;
-      points.push({
-        kind: "ribbon",
-        x: Math.sin(a) * 0.96,
-        y: -1.42 + Math.sin(a * 2) * 0.05,
-        z: 0.58 + Math.cos(a) * 0.28,
-        order: 0.56 + (i / 110) * 0.15,
-        color: mix([178, 66, 94], [255, 174, 190], 0.5 + 0.5 * Math.cos(a)),
-        glyph: CFG.TOKENS.ribbon[i % 3],
-        sway: 0.01
+      // 2. Saplar ve yapraklar
+      CFG.TULIPS.forEach(([tx, baseTopY, tz], idx) => {
+        const topY = baseTopY + yLift;
+        const delay = idx / (CFG.TULIPS.length - 1);
+        for (let s = 0; s < 22; s++) {
+          const f = s / 21;
+          const curve = Math.sin(f * Math.PI) * 0.12 * (idx % 2 === 0 ? 1 : -1);
+          points.push({
+            kind: "stem",
+            x: tx * (0.14 + 0.86 * f) + curve,
+            y: -2.15 + (topY + 2.15) * f,
+            z: tz * (0.18 + 0.82 * f) - 0.15,
+            order: 0.18 + delay * 0.25 + f * 0.16,
+            color: mix([44, 84, 38], [128, 174, 78], f),
+            glyph: CFG.TOKENS.stem[s % 3],
+            sway: 0.03 * f,
+            entryY: 4.8 * (1 - f)
+          });
+        }
       });
-    }
-    for (const dir of [-1, 1]) {
-      for (let i = 0; i < 28; i++) {
-        const t = i / 27;
-        const ang = t * Math.PI * 2;
+
+      for (let l = 0; l < 14; l++) {
+        const side = l % 2 === 0 ? -1 : 1;
+        const baseX = side * (0.55 + (l % 4) * 0.34);
+        const baseY = -0.55 + (l % 5) * 0.22 + yLift * 0.4;
+        for (let k = 0; k < 10; k++) {
+          const t = k / 9;
+          const w = Math.sin(t * Math.PI) * 0.36;
+          points.push({
+            kind: "leaf",
+            x: baseX + side * t * 0.85 + (k % 2 === 0 ? -w * 0.35 : w * 0.35),
+            y: baseY + t * 0.95,
+            z: 0.35 + t * 0.15,
+            order: 0.24 + (l / 14) * 0.35,
+            color: mix([36, 74, 34], [120, 166, 74], t),
+            glyph: CFG.TOKENS.leaf[k % 3],
+            sway: 0.04 * t
+          });
+        }
+      }
+
+      // 3. 12 lale basi
+      CFG.TULIPS.forEach(([tx, baseTopY, tz], idx) => {
+        const topY = baseTopY + yLift;
+        const delay = idx / (CFG.TULIPS.length - 1);
+        for (let p = 0; p < 7; p++) {
+          const ang = (p / 7) * Math.PI * 2 + idx * 0.45;
+          for (let r = 0; r < 7; r++) {
+            const h = r / 6;
+            const cup = 0.10 + Math.sin(h * Math.PI * 0.85) * 0.38;
+            const isTop = r >= 5;
+            points.push({
+              kind: "tulip",
+              x: tx + Math.cos(ang) * cup,
+              y: topY + h * 0.76,
+              z: tz + Math.sin(ang) * cup,
+              order: 0.28 + delay * 0.42,
+              color: isTop
+                ? mix([238, 66, 114], [255, 232, 228], (h - 0.65) * 2.5)
+                : mix([182, 24, 78], [248, 116, 150], h * 0.8),
+              glyph: CFG.TOKENS.tulip[(p + r) % 3],
+              sway: 0.055,
+              bloomDir: [Math.cos(ang) * 0.24 * h, 0.08 * h, Math.sin(ang) * 0.24 * h],
+              entryY: 6.2
+            });
+          }
+        }
+      });
+
+      // 4. Pembe kurdele + fiyonk
+      for (let i = 0; i < 110; i++) {
+        const a = (i / 110) * Math.PI * 2;
         points.push({
           kind: "ribbon",
-          x: dir * (0.14 + Math.sin(t * Math.PI) * 0.78),
-          y: -1.42 + Math.sin(ang) * 0.26,
-          z: 0.92 + Math.cos(ang) * 0.08,
-          order: 0.66 + t * 0.12,
-          color: [255, 178, 192],
+          x: Math.sin(a) * 0.96,
+          y: -1.42 + Math.sin(a * 2) * 0.05,
+          z: 0.58 + Math.cos(a) * 0.28,
+          order: 0.56 + (i / 110) * 0.15,
+          color: mix([178, 66, 94], [255, 174, 190], 0.5 + 0.5 * Math.cos(a)),
           glyph: CFG.TOKENS.ribbon[i % 3],
-          sway: 0.015
+          sway: 0.01
         });
+      }
+      for (const dir of [-1, 1]) {
+        for (let i = 0; i < 28; i++) {
+          const t = i / 27;
+          const ang = t * Math.PI * 2;
+          points.push({
+            kind: "ribbon",
+            x: dir * (0.14 + Math.sin(t * Math.PI) * 0.78),
+            y: -1.42 + Math.sin(ang) * 0.26,
+            z: 0.92 + Math.cos(ang) * 0.08,
+            order: 0.66 + t * 0.12,
+            color: [255, 178, 192],
+            glyph: CFG.TOKENS.ribbon[i % 3],
+            sway: 0.015
+          });
+        }
       }
     }
 
-    // 5. Sarmal / dokulen yapraklar
+    buildGeometry();
+
+    for (const k of sliders) {
+      document.getElementById(k).addEventListener("input", (e) => {
+        state[k] = Number(e.target.value);
+        syncUI();
+        if (k === "paperW" || k === "paperGap" || k === "tulipY") buildGeometry();
+      });
+    }
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      Object.assign(state, DEFAULTS);
+      syncUI();
+      buildGeometry();
+    });
+
+    document.getElementById("copyBtn").addEventListener("click", async () => {
+      const text = JSON.stringify(state, null, 2);
+      try { await navigator.clipboard.writeText(text); } catch (_) {}
+      alert("CFG kopyalandı:\n" + text);
+    });
+
     const petals = Array.from({ length: 95 }, (_, i) => ({
       arm: i % 3,
       phase: (i / 95) * Math.PI * 2,
@@ -210,7 +339,10 @@
       color: i % 2 === 0 ? [246, 112, 146] : [255, 224, 214]
     }));
 
-    function project(x, y, z, yaw) {
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+
+    function project(x, y, z, yaw, focal) {
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const rx = x * cy + z * sy;
       const rz = -x * sy + z * cy;
@@ -218,7 +350,7 @@
       const ry = y * Math.cos(tilt) - rz * Math.sin(tilt);
       const fz = y * Math.sin(tilt) + rz * Math.cos(tilt);
       const depth = CFG.CAMERA_DISTANCE - fz;
-      const scale = (CFG.WIDTH * CFG.CAMERA_DISTANCE) / CFG.VIEW_WIDTH / depth;
+      const scale = focal / depth;
       return [
         CFG.WIDTH * 0.5 + scale * rx,
         CFG.HEIGHT * 0.5 - scale * (ry - CFG.CENTER_HEIGHT),
@@ -233,6 +365,12 @@
       const introT = clamp01(sec / CFG.INTRO_SECONDS);
       const phase = ((sec % CFG.LOOP_SECONDS) / CFG.LOOP_SECONDS) * Math.PI * 2;
       const yaw = ((CFG.TURN_ANGLE * Math.PI) / 180) * Math.sin(phase);
+      const focal = (CFG.WIDTH * CFG.CAMERA_DISTANCE) / CFG.VIEW_WIDTH;
+
+      const cellH = Math.max(8, Math.round(state.charSize * CFG.LINE_HEIGHT));
+      const cellW = Math.max(6, Math.round(state.charSize * 0.58));
+      const cols = Math.ceil(CFG.WIDTH / cellW);
+      const rows = Math.ceil(CFG.HEIGHT / cellH);
 
       ctx.fillStyle = "#050505";
       ctx.fillRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
@@ -245,12 +383,12 @@
         CFG.HEIGHT * 0.46,
         CFG.HEIGHT * 0.54
       );
-      grad.addColorStop(0, "rgba(255, 186, 118, 0.16)");
+      grad.addColorStop(0, `rgba(255, 186, 118, ${(0.22 * state.sunAmt).toFixed(3)})`);
       grad.addColorStop(1, "rgba(5, 5, 5, 0)");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, CFG.WIDTH, CFG.HEIGHT);
 
-      const bloom = smoothstep(0.45, 1.0, introT) * (0.85 + 0.15 * Math.sin(phase));
+      const bloom = smoothstep(0.45, 1.0, introT) * state.bloomAmt * (0.85 + 0.15 * Math.sin(phase));
       const cellPick = new Map();
 
       for (const p of points) {
@@ -268,7 +406,7 @@
           z += p.bloomDir[2] * bloom;
         }
 
-        const [sx, sy, depth] = project(x, y, z, yaw);
+        const [sx, sy, depth] = project(x, y, z, yaw, focal);
         const c = Math.floor(sx / cellW);
         const r = Math.floor(sy / cellH);
         if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
@@ -279,15 +417,15 @@
           const sunMix = smoothstep(-0.6, 0.8, Math.sin(x * 0.65 + y * 0.45 + Math.sin(phase)));
           const glow = p.kind === "paper" ? Math.exp(-Math.abs(introT * 0.38 - p.order) * 22) * 80 : 0;
           const rgb = [
-            Math.min(255, p.color[0] * (0.82 + 0.32 * sunMix) + glow),
-            Math.min(255, p.color[1] * (0.82 + 0.28 * sunMix) + glow * 0.85),
-            Math.min(255, p.color[2] * (0.80 + 0.18 * sunMix) + glow * 0.55)
+            Math.min(255, p.color[0] * (0.78 + 0.42 * sunMix * state.sunAmt) + glow),
+            Math.min(255, p.color[1] * (0.78 + 0.36 * sunMix * state.sunAmt) + glow * 0.85),
+            Math.min(255, p.color[2] * (0.76 + 0.24 * sunMix * state.sunAmt) + glow * 0.55)
           ];
           cellPick.set(key, { c, r, depth, glyph: p.glyph, rgb });
         }
       }
 
-      ctx.font = `bold ${CFG.CHAR_SIZE}px Consolas, "JetBrains Mono", "Courier New", monospace`;
+      ctx.font = `bold ${state.charSize}px Consolas, "JetBrains Mono", "Courier New", monospace`;
       ctx.textBaseline = "top";
       for (const g of cellPick.values()) {
         ctx.fillStyle = `rgb(${g.rgb[0] | 0},${g.rgb[1] | 0},${g.rgb[2] | 0})`;
@@ -302,7 +440,7 @@
         const y = ((4.5 - ((sec * pt.speed + pt.phase) % 9.0)) * introT) + (1 - introT) * (-3.2 + (pt.phase / 6.28) * 7.2);
         const z = Math.sin(armAng) * vortexR * 0.55;
 
-        const [sx, sy] = project(x, y, z, yaw);
+        const [sx, sy] = project(x, y, z, yaw, focal);
         ctx.fillStyle = `rgb(${pt.color[0]},${pt.color[1]},${pt.color[2]})`;
         ctx.fillText(CFG.TOKENS.petal[0], sx, sy);
       }
@@ -316,10 +454,6 @@
       requestAnimationFrame(draw);
     }
 
-    requestAnimationFrame(draw);
-  </script>
-</body>
-</html>
     requestAnimationFrame(draw);
   </script>
 </body>
